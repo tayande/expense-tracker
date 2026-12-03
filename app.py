@@ -1,9 +1,9 @@
 import csv
 import io
-import math
 import os
 import secrets
 from datetime import datetime, date, timedelta
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from functools import wraps
 
 from flask import (
@@ -36,32 +36,41 @@ MAX_NOTE_LENGTH = 255
 # them so one message can't be enormous.
 MAX_FEEDBACK_LENGTH = 2000
 
-# Largest amount we accept. Keeps values sane and fits a Numeric(12, 2) column
-# if we switch the database type later.
-MAX_AMOUNT = 9_999_999_999.99
+# Largest amount we accept. It's also the largest value the database column
+# (Numeric(12, 2): 12 digits, 2 after the point) can hold.
+MAX_AMOUNT = Decimal("9999999999.99")
+CENT = Decimal("0.01")
 
 
 def parse_amount(text):
-    """Turn the amount typed into the form into a clean number.
+    """Turn the amount typed into the form into an exact money value.
 
-    Returns the amount rounded to 2 decimal places, or None if the input
+    Returns a Decimal with exactly 2 decimal places, or None if the input
     isn't a valid positive amount.
+
+    Decimal (not float) is used because floats can't store most cents
+    exactly: in float, 0.1 + 0.2 = 0.30000000000000004. Decimal keeps
+    money exact, and matches the Numeric column in the database.
     """
     try:
-        amount = float(text)
-    except (TypeError, ValueError):
+        amount = Decimal(str(text).strip())
+    except (TypeError, InvalidOperation):
         # Not a number at all, e.g. "abc" or an empty box
         return None
 
-    # float() also accepts the words "nan", "inf" and "infinity".
-    # Those would crash the insert (SQLite) or poison every total (Postgres),
-    # so reject anything that isn't a normal, finite number.
-    if not math.isfinite(amount):
+    # Decimal also accepts the words "nan", "inf" and "infinity".
+    # Those aren't real amounts, so reject anything that isn't a normal number.
+    if not amount.is_finite():
         return None
 
-    # Round first, so something like 0.001 (which becomes 0.00) is rejected below
-    amount = round(amount, 2)
+    # Check the range before rounding, so a huge number can't sneak through
     if amount <= 0 or amount > MAX_AMOUNT:
+        return None
+
+    # Round to cents the way people expect (12.345 -> 12.35, half up).
+    # Something like 0.001 becomes 0.00 here and is rejected.
+    amount = amount.quantize(CENT, rounding=ROUND_HALF_UP)
+    if amount <= 0:
         return None
 
     return amount
@@ -469,8 +478,8 @@ def create_app(config_class=Config):
 
         totals = {}
         for e in query.all():
-            totals[e.category] = totals.get(e.category, 0) + e.amount
-        grand_total = sum(totals.values())
+            totals[e.category] = totals.get(e.category, Decimal("0")) + e.amount
+        grand_total = sum(totals.values(), Decimal("0"))
 
         all_dates = [
             d[0] for d in
