@@ -21,6 +21,9 @@ __pycache__/
 users.json
 expenses.json
 
+# Backups made by migrate_amount_to_numeric.py (real user data!)
+expenses_backup_*.csv
+
 # --- Local SQLite database ---
 # Used when DATABASE_URL is unset; contains real accounts and expenses.
 *.db
