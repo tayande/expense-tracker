@@ -63,7 +63,10 @@ class Expense(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     owner_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
-    amount = db.Column(db.Float, nullable=False)
+    # Numeric(12, 2) stores money exactly (up to 9,999,999,999.99) and
+    # gives Python Decimal values. Existing Postgres databases need the
+    # one-time conversion in migrate_amount_to_numeric.py.
+    amount = db.Column(db.Numeric(12, 2), nullable=False)
     category = db.Column(db.String(50), nullable=False, index=True)
     note = db.Column(db.String(255), default="")
     expense_date = db.Column(db.Date, default=date.today, index=True)
