@@ -98,6 +98,31 @@ their spam folder.
 5. If `SECRET_KEY` or `DATABASE_URL` is missing, the app refuses to start and
    says which one — check the deploy logs.
 
+## One-time database upgrade: exact money amounts
+
+Amounts are stored as `NUMERIC(12, 2)` (exact cents) instead of floating point.
+A Postgres database created before this change still has the old column type
+and needs converting once. The app works either way, so there is no rush, but
+totals are only guaranteed exact after converting.
+
+1. In Render, open your Postgres database and copy its **External Database URL**.
+2. From the project folder, with your venv active, do a dry run (changes nothing):
+
+   ```bash
+   # macOS / Linux
+   DATABASE_URL="paste-external-url-here" python migrate_amount_to_numeric.py
+
+   # Windows PowerShell
+   $env:DATABASE_URL="paste-external-url-here"; python migrate_amount_to_numeric.py
+   ```
+
+3. Check the totals it prints, then run it again with `--apply` added.
+
+The script writes a CSV backup first (`expenses_backup_*.csv`, ignored by Git),
+refuses to convert values that aren't valid money, and undoes everything if its
+final check fails. Running it again after converting does nothing. Local SQLite
+databases don't need converting.
+
 ## Security notes
 
 - Passwords and emailed codes are stored only as hashes.
