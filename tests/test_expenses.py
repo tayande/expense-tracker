@@ -1,4 +1,6 @@
 """Tests for adding, editing, deleting and exporting expenses."""
+from decimal import Decimal
+
 import pytest
 
 from app import parse_amount
@@ -17,20 +19,24 @@ def add_expense(client, amount="10", category="Food", note="", expense_date="202
 # --- parse_amount helper (step 3) -------------------------------------------
 
 @pytest.mark.parametrize("text, expected", [
-    ("10", 10.0),
-    ("12.346", 12.35),            # rounded to 2 decimal places
-    ("0.01", 0.01),               # smallest allowed amount
-    ("9999999999.99", 9999999999.99),
+    ("10", Decimal("10.00")),
+    ("12.346", Decimal("12.35")),          # rounded to 2 decimal places
+    ("12.345", Decimal("12.35")),          # halves round up, like people expect
+    ("  42.5 ", Decimal("42.50")),         # surrounding spaces ignored
+    ("0.01", Decimal("0.01")),             # smallest allowed amount
+    ("9999999999.99", Decimal("9999999999.99")),   # largest allowed amount
 ])
 def test_parse_amount_accepts_valid_amounts(text, expected):
-    assert parse_amount(text) == expected
+    result = parse_amount(text)
+    assert isinstance(result, Decimal)
+    assert result == expected
 
 
 @pytest.mark.parametrize("text", [
-    "nan", "NaN", "inf", "-inf", "infinity",   # special float words
-    "abc", "", None,                            # not numbers
-    "0", "-5", "0.001",                         # zero, negative, rounds to 0
-    "1e20", "10000000000",                      # too large
+    "nan", "NaN", "inf", "-inf", "infinity",   # special number words
+    "abc", "", None, "1.2.3",                   # not numbers
+    "0", "-5", "0.001", "0.004",                # zero, negative, rounds to 0
+    "1e20", "10000000000", "9999999999.995",    # too large (even after rounding)
 ])
 def test_parse_amount_rejects_invalid_amounts(text):
     assert parse_amount(text) is None
@@ -53,6 +59,19 @@ def test_add_rejects_invalid_amount(logged_in_client, bad_amount):
 
     assert b"Amount must be a positive number" in response.data
     assert Expense.query.count() == 0
+
+
+def test_amounts_are_stored_and_added_exactly(logged_in_client):
+    # With floats, 0.1 + 0.2 = 0.30000000000000004. With Decimal it's exact.
+    add_expense(logged_in_client, amount="0.1")
+    add_expense(logged_in_client, amount="0.2")
+
+    amounts = [e.amount for e in Expense.query.all()]
+    assert all(isinstance(a, Decimal) for a in amounts)
+    assert sum(amounts) == Decimal("0.30")
+
+    html = logged_in_client.get("/dashboard").get_data(as_text=True)
+    assert "Total: $0.30" in html
 
 
 def test_add_rejects_invalid_category(logged_in_client):
